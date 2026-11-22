@@ -2,6 +2,12 @@
 
 All notable changes are recorded here by the release tooling.
 
+## [1.1.7](https://git.ole-hartwig.eu/ai-ready-platform/platform/typo3-poppy/compare/v1.1.6...v1.1.7) (2026-11-22)
+
+### :bug: Fixes
+
+* **deps:** update dependency guzzlehttp/guzzle to ^7.16.5 ([add0bb6](https://git.ole-hartwig.eu/ai-ready-platform/platform/typo3-poppy/commit/add0bb6f79a503213bd753c13537f7b785565103))
+
 ## [1.1.6](https://git.ole-hartwig.eu/ai-ready-platform/platform/typo3-poppy/compare/v1.1.5...v1.1.6) (2026-11-20)
 
 ### :repeat: Chores
