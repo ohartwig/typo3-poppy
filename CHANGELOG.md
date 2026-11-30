@@ -2,6 +2,13 @@
 
 All notable changes are recorded here by the release tooling.
 
+## [1.1.9](https://git.ole-hartwig.eu/ai-ready-platform/platform/typo3-poppy/compare/v1.1.8...v1.1.9) (2026-11-30)
+
+### :repeat: Chores
+
+* **deps:** update dependency infection/infection to ^0.35.14 ([eb1cdcd](https://git.ole-hartwig.eu/ai-ready-platform/platform/typo3-poppy/commit/eb1cdcd5b869531472149ae7833107bd1a6aa090))
+* **deps:** update lefthook hook images ([2b16821](https://git.ole-hartwig.eu/ai-ready-platform/platform/typo3-poppy/commit/2b168219f2026d0769b4261c197f998dc94e26cd))
+
 ## [1.1.8](https://git.ole-hartwig.eu/ai-ready-platform/platform/typo3-poppy/compare/v1.1.7...v1.1.8) (2026-11-23)
 
 ### :bug: Fixes
