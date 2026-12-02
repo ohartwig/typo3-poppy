@@ -2,6 +2,12 @@
 
 All notable changes are recorded here by the release tooling.
 
+## [1.1.10](https://git.ole-hartwig.eu/ai-ready-platform/platform/typo3-poppy/compare/v1.1.9...v1.1.10) (2026-12-02)
+
+### :repeat: Chores
+
+* **deps:** update dependency infection/infection to ^0.35.15 ([890590c](https://git.ole-hartwig.eu/ai-ready-platform/platform/typo3-poppy/commit/890590ce9b86d9f0a27e8e1e405ad72a2641f039))
+
 ## [1.1.9](https://git.ole-hartwig.eu/ai-ready-platform/platform/typo3-poppy/compare/v1.1.8...v1.1.9) (2026-11-30)
 
 ### :repeat: Chores
