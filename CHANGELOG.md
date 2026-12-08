@@ -2,6 +2,16 @@
 
 All notable changes are recorded here by the release tooling.
 
+## [1.1.13](https://git.ole-hartwig.eu/ai-ready-platform/platform/typo3-poppy/compare/v1.1.12...v1.1.13) (2026-12-08)
+
+### :bug: Fixes
+
+* **deps:** update dependency guzzlehttp/guzzle to ^7.17.4 ([555a2a6](https://git.ole-hartwig.eu/ai-ready-platform/platform/typo3-poppy/commit/555a2a6190ad9f63cce4556f519d2b0fd0c17971))
+
+### :repeat: Chores
+
+* **deps:** update dependency registry.ole-hartwig.eu/devops/images/franken-php/ci to v3.4.18-8.5 ([fd8e4fe](https://git.ole-hartwig.eu/ai-ready-platform/platform/typo3-poppy/commit/fd8e4fe84d12a935764883eb444c3a2a176a1cb7))
+
 ## [1.1.12](https://git.ole-hartwig.eu/ai-ready-platform/platform/typo3-poppy/compare/v1.1.11...v1.1.12) (2026-12-05)
 
 ### :repeat: Chores
