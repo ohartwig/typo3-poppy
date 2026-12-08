@@ -2,6 +2,16 @@
 
 All notable changes are recorded here by the release tooling.
 
+## [2.0.0](https://git.ole-hartwig.eu/ai-ready-platform/platform/typo3-poppy/compare/v1.1.13...v2.0.0) (2026-12-08)
+
+### :boom: BREAKING CHANGES
+
+* requires koh/poppy ^2.0. Site settings poppy.signIn.directScopes/deviceScopes, poppy.sessionTokenTtl and poppy.accountTokenTtl are replaced by poppy.signIn.direct/device, poppy.accessTokenTtl and poppy.refreshTokenTtl; the browser cookie is now __Host-koh_poppy_browser.
+
+### :sparkles: Features
+
+* serve Personal Agent Protocol 1.0 ([4d3b86a](https://git.ole-hartwig.eu/ai-ready-platform/platform/typo3-poppy/commit/4d3b86ac51b86460b3640916d1cb517443b102fc))
+
 ## [1.1.13](https://git.ole-hartwig.eu/ai-ready-platform/platform/typo3-poppy/compare/v1.1.12...v1.1.13) (2026-12-08)
 
 ### :bug: Fixes
