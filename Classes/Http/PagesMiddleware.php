@@ -21,7 +21,7 @@ use TYPO3\CMS\Core\Site\Entity\Site;
 use TYPO3\CMS\Frontend\Authentication\FrontendUserAuthentication;
 
 /**
- * The pages a website user sees: Direct Sign-In consent (Poppy 0.2, 4.5),
+ * The pages a website user sees: Direct Sign-In consent (Poppy 1.0, 4.2),
  * Device Sign-In (4.6) and the list of connected Personal Agents (4.9).
  *
  * The user signs in on the site's own login page — a page with the felogin
@@ -129,7 +129,7 @@ final readonly class PagesMiddleware implements MiddlewareInterface
             'agent' => $authorization->client,
             'agentName' => $authorization->client->displayName(),
             'agentHost' => parse_url($authorization->client->clientId, PHP_URL_HOST),
-            'scopes' => $authorization->scopes,
+            'scopes' => $company->describe($authorization->scopes),
             'company' => $company->document->toArray()['organization'],
             'userName' => $user->user['username'] ?? '',
             'redirectHost' => parse_url($authorization->redirectUri, PHP_URL_HOST),
@@ -141,7 +141,7 @@ final readonly class PagesMiddleware implements MiddlewareInterface
     private function device(ServerRequestInterface $request, Company $company, FrontendUserAuthentication $user): ResponseInterface
     {
         $server = $company->server;
-        if ($server === null || !$server->configuration->hasDeviceSignIn()) {
+        if ($server === null || !$server->configuration->deviceSignIn) {
             return $this->error($request, 'Not available.', 404);
         }
 
@@ -195,7 +195,7 @@ final readonly class PagesMiddleware implements MiddlewareInterface
             'agentName' => $agent->displayName(),
             'code' => $authorization->userCode,
             'agentHost' => parse_url($agent->clientId, PHP_URL_HOST),
-            'scopes' => $authorization->requestedScopes,
+            'scopes' => $company->describe($authorization->requestedScopes),
             'userName' => $user->user['username'] ?? '',
             'token' => $protection->generateToken('koh_poppy', 'device', $authorization->userCode),
         ]);

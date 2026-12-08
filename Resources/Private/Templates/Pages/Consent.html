@@ -11,6 +11,7 @@ host its metadata is published on is what was checked, and is always shown.
 <f:section name="Main">
     <h1><f:translate key="LLL:EXT:koh_poppy/Resources/Private/Language/locallang.xlf:consent.title" /></h1>
     <f:render partial="Agent" arguments="{agent: agent, agentName: agentName, agentHost: agentHost}" />
+    <p><strong><f:translate key="LLL:EXT:koh_poppy/Resources/Private/Language/locallang.xlf:consent.onlyIfYouAsked" arguments="{0: agentName}" /></strong></p>
     <p><f:translate key="LLL:EXT:koh_poppy/Resources/Private/Language/locallang.xlf:consent.intro" arguments="{0: company.name, 1: userName}" /></p>
     <form method="post" action="{action}">
         <input type="hidden" name="_token" value="{token}">

@@ -30,40 +30,64 @@ settings:
     default: ''
   poppy.browserSession:
     label: 'Let an agent''s browser join its Session'
+    description: 'web.browser_session_endpoint: the agent''s browser joins its Session with a one-time code.'
     category: poppy
     type: bool
     default: true
+  poppy.web.unscoped:
+    label: 'A signed-in browser has the website user''s full access'
+    description: 'web.unscoped. TYPO3 pages cannot apply OAuth scopes, so a browser signed in with poppy:browser-sign-in acts as the website user. Off: the site applies the write scope below to everything but GET and HEAD.'
+    category: poppy
+    type: bool
+    default: true
+  poppy.web.writeScope:
+    label: 'Scope needed to change anything (with web.unscoped off)'
+    category: poppy.advanced
+    type: string
+    default: ''
   poppy.feedback:
-    label: 'Accept feedback about tasks the site does not offer'
-    description: 'Listed in the backend under Site Management > Agent feedback.'
+    label: 'Accept feedback about tasks agents could not do'
+    description: 'Listed in the tasks response and in the backend under Site Management > Agent feedback.'
     category: poppy
     type: bool
     default: true
+  poppy.excludedTasks:
+    label: 'Tasks the site does not offer to agents'
+    description: 'One per entry, "Task: how to do it instead" or just "Task" (tasks response, excluded_tasks).'
+    category: poppy
+    type: stringlist
+    default: []
   poppy.loginPage:
     label: 'Login page (uid)'
     description: 'A page with the felogin plugin. Users return through redirect_url, so felogin needs redirectMode "getpost". 0: no sign-in, signed-out Sessions only.'
     category: poppy.signIn
     type: int
     default: 0
-  poppy.signIn.directScopes:
-    label: 'Direct Sign-In: scopes'
-    description: 'Comma-separated, e.g. "poppy:read, poppy:write". Empty turns Direct Sign-In off. Needs a login page.'
+  poppy.signIn.direct:
+    label: 'Offer Direct Sign-In'
+    description: 'The user signs in and approves on this site. Needs a login page.'
     category: poppy.signIn
-    type: string
-    default: ''
-  poppy.signIn.deviceScopes:
-    label: 'Device Sign-In: scopes'
-    description: 'Comma-separated, e.g. "poppy:read". Empty turns Device Sign-In off. Needs a login page.'
+    type: bool
+    default: true
+  poppy.signIn.device:
+    label: 'Offer Device Sign-In'
+    description: 'The user enters a code shown by the agent, on any device. Needs a login page.'
     category: poppy.signIn
-    type: string
-    default: ''
-  poppy.sessionTokenTtl:
-    label: 'Session Token lifetime (seconds)'
+    type: bool
+    default: false
+  poppy.scopes:
+    label: 'Further scopes'
+    description: 'The site''s own scopes besides poppy:browser-sign-in, one per entry as "name: description", for services of the site that accept the access tokens.'
+    category: poppy.signIn
+    type: stringlist
+    default: []
+  poppy.accessTokenTtl:
+    label: 'Access token lifetime (seconds)'
     category: poppy.advanced
     type: int
     default: 3600
-  poppy.accountTokenTtl:
-    label: 'Account Token lifetime (seconds)'
+  poppy.refreshTokenTtl:
+    label: 'Refresh token lifetime (seconds)'
     description: '0: until the user disconnects the agent.'
     category: poppy.advanced
     type: int
