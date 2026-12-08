@@ -6,13 +6,9 @@ SPDX-License-Identifier: MIT
 <xliff version="1.2" xmlns="urn:oasis:names:tc:xliff:document:1.2">
     <file source-language="en" target-language="de" datatype="plaintext" original="EXT:koh_poppy/Resources/Private/Language/locallang.xlf" product-name="koh_poppy">
         <body>
-            <trans-unit id="scope.poppy_read" resname="scope.poppy_read">
-                <source>See your account, your orders and your data on this site</source>
-                <target>Ihr Konto, Ihre Bestellungen und Ihre Daten auf dieser Website ansehen</target>
-            </trans-unit>
-            <trans-unit id="scope.poppy_write" resname="scope.poppy_write">
-                <source>Act on your behalf and change things in your account</source>
-                <target>In Ihrem Namen handeln und Dinge in Ihrem Konto ändern</target>
+            <trans-unit id="consent.onlyIfYouAsked" resname="consent.onlyIfYouAsked">
+                <source>Only continue if you just asked %1$s to connect to your account.</source>
+                <target>Fahren Sie nur fort, wenn Sie %1$s gerade selbst gebeten haben, sich mit Ihrem Konto zu verbinden.</target>
             </trans-unit>
             <trans-unit id="consent.title" resname="consent.title">
                 <source>Connect a personal agent</source>

@@ -14,7 +14,7 @@ use TYPO3\CMS\Backend\Attribute\AsController;
 use TYPO3\CMS\Backend\Template\ModuleTemplateFactory;
 
 /**
- * Feedback from Personal Agents (Poppy 0.2, section 8): tasks they could not
+ * Feedback from Personal Agents (Poppy 1.0, 9.3): tasks they could not
  * do on the sites of this installation.
  *
  * The text is the agents' own, unverified and possibly written to mislead.

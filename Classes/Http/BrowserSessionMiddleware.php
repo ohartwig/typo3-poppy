@@ -8,7 +8,6 @@ declare(strict_types=1);
 namespace Koh\Poppy\Typo3\Http;
 
 use Koh\Poppy\Server\BrowserCookie;
-use Koh\Poppy\Server\Scopes;
 use Koh\Poppy\Typo3\Poppy\CompanyResolver;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
@@ -20,16 +19,17 @@ use TYPO3\CMS\Core\Site\Entity\Site;
 use TYPO3\CMS\Frontend\Authentication\FrontendUserAuthentication;
 
 /**
- * The website's view of a Personal Agent's browser (Poppy 0.2, section 5).
+ * The website's view of a Personal Agent's browser (Poppy 1.0, section 6).
  *
- * While the browser carries the Session's cookie, the site handles it as that
- * Session: as the website user the Session is signed in to, or as a visitor —
- * whatever TYPO3 login the browser holds besides. The user is set for this
- * request only; no TYPO3 session is created, so nothing outlives the Session,
- * and a sign-out takes effect on the next request.
+ * After a signed-in join, the site handles the browser as the website user
+ * the join authorized, for this request only: no TYPO3 session is created, so
+ * nothing outlives the Session, and a sign-out takes effect on the next
+ * request. A signed-out join leaves the browser's own TYPO3 login alone; the
+ * login cookie of a signed-in join was cleared when it joined.
  *
- * A Session signed in with `poppy:read` alone may look but not change
- * anything: requests other than GET and HEAD are answered 403.
+ * With `web.unscoped` off and a write scope configured, a browser signed in
+ * without that scope may look but not change anything: requests other than
+ * GET and HEAD are answered 403, naming the missing scope.
  */
 final readonly class BrowserSessionMiddleware implements MiddlewareInterface
 {
@@ -54,19 +54,22 @@ final readonly class BrowserSessionMiddleware implements MiddlewareInterface
             return $handler->handle($request);
         }
 
-        $sessions = $company->server->browserSessions($company->browserSessionEndpoint, $company->domain);
-        $session = $sessions->current($sessionId);
-        $accountId = $session !== null ? $sessions->account($session) : null;
+        $joined = $company->server->browserSessions($company->browserSessionEndpoint)->current($sessionId);
+        $accountId = $joined?->accountId;
         $record = $accountId !== null && ctype_digit($accountId) ? $frontendUser->getRawUserByUid((int) $accountId) : null;
+        if (!is_array($record)) {
+            return $handler->handle($request);
+        }
 
-        $frontendUser->user = is_array($record) ? $record : null;
+        $frontendUser->user = $record;
         $frontendUser->fetchGroupData($request);
         $this->context->setAspect('frontend.user', $frontendUser->createUserAspect());
 
-        if (is_array($record)
+        $settings = $company->settings;
+        if (!$settings->webUnscoped && $settings->writeScope !== ''
             && !in_array($request->getMethod(), ['GET', 'HEAD'], true)
-            && !in_array(Scopes::WRITE, $session->scopes, true)) {
-            return new HtmlResponse('This Personal Agent may view the account but not change it.', 403);
+            && !$joined->hasScope($settings->writeScope)) {
+            return new HtmlResponse('This Personal Agent was not given this access. Missing scope: ' . htmlspecialchars($settings->writeScope), 403);
         }
 
         return $handler->handle($request);

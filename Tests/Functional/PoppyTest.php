@@ -8,7 +8,9 @@ declare(strict_types=1);
 namespace Koh\Poppy\Typo3\Tests\Functional;
 
 use Koh\Poppy\Jose\Base64Url;
-use Koh\Poppy\Server\Model\AccountToken;
+use Koh\Poppy\Server\Model\AccessToken;
+use Koh\Poppy\Server\Model\RefreshToken;
+use Koh\Poppy\Server\Model\TokenType;
 use Koh\Poppy\Server\Model\Session;
 use Koh\Poppy\Server\Storage\PoppyStorage;
 use Koh\Poppy\Typo3\Http\EndpointsMiddleware;
@@ -65,25 +67,43 @@ final class PoppyTest extends FunctionalTestCase
         $this->writeSite(['poppy.organizationName' => 'ACME']);
 
         $document = $this->json($this->fetch('/.well-known/poppy.json'));
-        self::assertSame('0.2', $document['protocol_version']);
+        self::assertSame('1.0', $document['protocol_version']);
         self::assertSame(['name' => 'ACME', 'domain' => 'acme.example'], $document['organization']);
-        self::assertSame(['issuer' => self::ISSUER], $document['auth'], 'no login page, no sign-in');
+        self::assertSame(['issuer' => self::ISSUER, 'disabled' => true], $document['auth'], 'no login page, no sign-in');
         self::assertSame(['browser_session_endpoint' => self::ISSUER . '/browser-session'], $document['web']);
-        self::assertSame(['endpoint' => self::ISSUER . '/feedback'], $document['feedback']);
+        self::assertSame(['endpoint' => self::ISSUER . '/tasks'], $document['tasks']);
+        self::assertArrayNotHasKey('feedback', $document);
+
+        self::assertSame(['resource' => self::BASE, 'authorization_servers' => [self::ISSUER]], $this->json($this->fetch('/.well-known/oauth-protected-resource')));
 
         $metadata = $this->json($this->fetch('/.well-known/oauth-authorization-server/poppy'));
         self::assertSame(self::ISSUER, $metadata['issuer']);
-        self::assertSame(['acme.example'], $metadata['poppy_domains']);
+        self::assertSame([self::BASE], $metadata['protected_resources']);
+        self::assertArrayNotHasKey('poppy_domains', $metadata);
         self::assertArrayNotHasKey('authorization_endpoint', $metadata);
+
+        $tasks = $this->json($this->fetch('/poppy/tasks'));
+        self::assertSame(['feedback' => ['endpoint' => self::ISSUER . '/feedback']], $tasks);
     }
 
     #[Test]
     public function signInIsOfferedOnlyWithALoginPage(): void
     {
-        $this->writeSite(['poppy.loginPage' => 2, 'poppy.signIn.directScopes' => 'poppy:read, poppy:write', 'poppy.signIn.deviceScopes' => 'poppy:read']);
+        $this->writeSite(['poppy.loginPage' => 2, 'poppy.signIn.device' => true, 'poppy.scopes' => ['bookings: See and change your bookings'], 'poppy.excludedTasks' => ['Cancel a contract: By letter only']]);
 
-        $auth = $this->json($this->fetch('/.well-known/poppy.json'))['auth'];
-        self::assertSame(['issuer' => self::ISSUER, 'direct' => ['scopes' => ['poppy:read', 'poppy:write']], 'device' => ['scopes' => ['poppy:read']]], $auth);
+        $document = $this->json($this->fetch('/.well-known/poppy.json'));
+        $auth = $document['auth'];
+        self::assertIsArray($auth);
+        self::assertSame(self::ISSUER, $auth['issuer']);
+        self::assertArrayNotHasKey('disabled', $auth);
+        self::assertSame(['bookings', 'poppy:browser-sign-in'], array_keys((array) $auth['scopes']));
+        self::assertSame(['changes' => 'irreversible', 'personal_data' => true], ((array) $auth['scope_hints'])['poppy:browser-sign-in'] ?? null);
+        self::assertSame(['browser_session_endpoint' => self::ISSUER . '/browser-session', 'unscoped' => true], $document['web'], 'a TYPO3 website cannot apply scopes');
+
+        $metadata = $this->json($this->fetch('/.well-known/oauth-authorization-server/poppy'));
+        self::assertSame(['refresh_token', 'authorization_code', 'urn:ietf:params:oauth:grant-type:device_code'], $metadata['grant_types_supported']);
+
+        self::assertSame([['task' => 'Cancel a contract', 'alternative' => ['instructions' => 'By letter only']]], $this->json($this->fetch('/poppy/tasks'))['excluded_tasks']);
     }
 
     #[Test]
@@ -97,107 +117,115 @@ final class PoppyTest extends FunctionalTestCase
     }
 
     #[Test]
-    public function aSessionStartsAtTheTokenEndpoint(): void
+    public function aSessionStartsWithTheFirstVerifiedRequest(): void
     {
         $this->writeSite();
 
-        $body = $this->startSession('usr_1');
-        self::assertSame('DPoP', $body['token_type']);
-        self::assertFalse($body['signed_in']);
-        self::assertIsString($body['session_id']);
-        self::assertNotNull($this->service(PoppyStorage::class)->findSession($body['session_id']));
+        $response = $this->sessionPost('/poppy/feedback', '{"task":"Book a meeting room","description":"No booking form."}');
+
+        self::assertSame(202, $response->getStatusCode(), (string) $response->getBody());
+        self::assertNotNull($this->service(PoppyStorage::class)->findSession(Session::keyFor($this->agent->clientId, PersonalAgent::SID, PersonalAgent::USER)));
     }
 
     #[Test]
-    public function aReplayedAssertionIsRefusedThroughTheDatabase(): void
+    public function aReplayedSessionJwtIsRefusedThroughTheDatabase(): void
     {
         $this->writeSite();
-        $now = $this->now();
-        $form = [
-            'grant_type' => 'urn:ietf:params:oauth:grant-type:jwt-bearer',
-            'assertion' => $this->agent->sessionAssertion(self::ISSUER, 'usr_1', $now),
-        ];
+        $jwt = $this->agent->sessionJwt('POST', self::ISSUER . '/feedback', self::ISSUER, $this->now());
 
-        self::assertSame(200, $this->post('/poppy/token', $form + $this->agent->clientAuthentication(self::ISSUER, $now), $this->agent->dpopProof('POST', self::ISSUER . '/token', $now))->getStatusCode());
-        $replay = $this->post('/poppy/token', $form + $this->agent->clientAuthentication(self::ISSUER, $now), $this->agent->dpopProof('POST', self::ISSUER . '/token', $now));
-        self::assertSame('invalid_grant', $this->json($replay)['error']);
+        self::assertSame(202, $this->sessionPost('/poppy/feedback', '{"task":"t","description":"d"}', $jwt)->getStatusCode());
+        $replay = $this->sessionPost('/poppy/feedback', '{"task":"t","description":"d"}', $jwt);
+        self::assertSame(400, $replay->getStatusCode());
+        self::assertSame('invalid_session', $this->json($replay)['error']);
+
+        $old = $this->sessionPost('/poppy/feedback', '{"task":"t","description":"d"}', version: '0.2');
+        self::assertSame('version_unsupported', $this->json($old)['error']);
     }
 
     #[Test]
-    public function feedbackIsStoredWithASessionToken(): void
+    public function feedbackIsStoredWithTheSessionHeader(): void
     {
         $this->writeSite();
-        $token = $this->startSession('usr_1')['access_token'];
-        self::assertIsString($token);
 
-        $request = (new InternalRequest(self::BASE . '/poppy/feedback'))
-            ->withMethod('POST')
-            ->withHeader('Authorization', 'DPoP ' . $token)
-            ->withHeader('DPoP', $this->agent->dpopProof('POST', self::ISSUER . '/feedback', $this->now(), $token))
-            ->withHeader('Content-Type', 'application/json')
-            ->withBody($this->stream('{"kind":"missing","task":"Book a meeting room","description":"No booking form."}'));
-
-        self::assertSame(202, $this->executeFrontendSubRequest($request)->getStatusCode());
+        self::assertSame(202, $this->sessionPost('/poppy/feedback', '{"task":"Book a meeting room","description":"No booking form."}')->getStatusCode());
         self::assertSame('Book a meeting room', $this->getConnectionPool()->getConnectionForTable('tx_kohpoppy_feedback')->fetchOne('SELECT task FROM tx_kohpoppy_feedback'));
     }
 
     #[Test]
-    public function aBrowserJoinsItsSessionWithTheSitesOwnCookie(): void
+    public function aBrowserJoinsItsSessionWithAOneTimeCode(): void
     {
         $this->writeSite();
-        $sessionId = $this->startSession('usr_1')['session_id'];
-        self::assertIsString($sessionId);
 
-        $response = $this->post('/poppy/browser-session', [
-            'assertion' => $this->agent->browserAssertion(self::ISSUER . '/browser-session', 'usr_1', $sessionId, self::BASE . '/', $this->now()),
-        ]);
+        [$code, $binding] = $this->loadJoinPage();
+        self::assertSame(204, $this->sessionPost('/poppy/browser-session/authorize', json_encode(['code' => $code], JSON_THROW_ON_ERROR))->getStatusCode());
+        $response = $this->submitJoin($code, $binding);
 
-        self::assertSame(303, $response->getStatusCode());
+        self::assertSame(303, $response->getStatusCode(), (string) $response->getBody());
         self::assertSame(self::BASE . '/', $response->getHeaderLine('Location'));
-        $cookie = $response->getHeaderLine('Set-Cookie');
-        self::assertStringStartsWith(EndpointsMiddleware::COOKIE . '=', $cookie);
-        self::assertStringContainsString('Secure; HttpOnly; SameSite=Lax', $cookie);
+        $cookies = $response->getHeader('Set-Cookie');
+        self::assertContains('__Host-poppy_join=; Path=/; Max-Age=0; Secure; HttpOnly; SameSite=Strict', $cookies);
+        self::assertCount(1, array_filter($cookies, static fn(string $cookie): bool => str_starts_with($cookie, EndpointsMiddleware::COOKIE . '=') && str_contains($cookie, 'Secure; HttpOnly; SameSite=Lax')));
+        self::assertCount(0, array_filter($cookies, static fn(string $cookie): bool => str_starts_with($cookie, 'fe_typo_user=')), 'a signed-out join leaves the browser\'s login alone');
 
-        $refused = $this->post('/poppy/browser-session', ['assertion' => 'not-a-jwt']);
-        self::assertSame(400, $refused->getStatusCode());
-        self::assertSame('', $refused->getHeaderLine('Set-Cookie'));
+        $again = $this->submitJoin($code, $binding);
+        self::assertSame(400, $again->getStatusCode(), 'a code is used once');
+        self::assertSame([], $again->getHeader('Set-Cookie'));
+
+        [$other, $otherBinding] = $this->loadJoinPage();
+        $this->sessionPost('/poppy/browser-session/authorize', json_encode(['code' => $other], JSON_THROW_ON_ERROR));
+        self::assertSame(400, $this->submitJoin($other, $binding)->getStatusCode(), 'a code loaded in another browser');
+        self::assertNotSame('', $otherBinding);
     }
 
     #[Test]
-    public function theAgentsBrowserIsTheSessionsWebsiteUserAndNothingMore(): void
+    public function theAgentsBrowserIsTheJoinsWebsiteUserAndNothingMore(): void
     {
-        $this->writeSite();
-        $sessionId = $this->startSession('usr_1')['session_id'];
-        self::assertIsString($sessionId);
+        $this->writeSite(['poppy.loginPage' => 2]);
+        $storage = $this->service(PoppyStorage::class);
 
-        $join = $this->post('/poppy/browser-session', [
-            'assertion' => $this->agent->browserAssertion(self::ISSUER . '/browser-session', 'usr_1', $sessionId, self::BASE . '/', $this->now()),
-        ]);
-        preg_match('/^' . EndpointsMiddleware::COOKIE . '=([^;]+)/', $join->getHeaderLine('Set-Cookie'), $match);
-        $cookie = rawurldecode($match[1] ?? '');
-        self::assertNotSame('', $cookie);
-
-        // Signed out: a visitor.
+        // A signed-out join: a visitor.
+        $cookie = $this->join(null);
         self::assertSame(['loggedIn' => false, 'id' => 0], $this->whoAmI($cookie));
 
-        // Signed in with poppy:read: the website user, who may look but not change anything.
-        $storage = $this->service(PoppyStorage::class);
-        $session = $storage->findSession($sessionId);
-        self::assertNotNull($session);
-        $token = new AccountToken('act_1', hash('sha256', 'pat_x'), $this->agent->clientId, 'usr_1', '7', ['poppy:read'], $this->now());
-        $storage->saveAccountToken($token);
-        $storage->saveSession($session->signIn($token, ['poppy:read']));
+        // A signed-in join with poppy:browser-sign-in: the website user.
+        $storage->saveRefreshToken(new RefreshToken('rt_1', hash('sha256', 'prt_x'), $this->agent->clientId, '7', ['poppy:browser-sign-in'], $this->now()));
+        $storage->saveAccessToken(new AccessToken(hash('sha256', 'pat_browser'), $this->agent->clientId, '7', 'rt_1', TokenType::DPoP, $this->agent->dpopKey->thumbprint(), null, ['poppy:browser-sign-in'], $this->now(), $this->now()->modify('+1 hour')));
+        $setCookies = [];
+        $signedIn = $this->join('pat_browser', $setCookies);
+        self::assertSame(['loggedIn' => true, 'id' => 7], $this->whoAmI($signedIn));
+        self::assertSame(200, $this->whoAmIResponse($signedIn, 'POST')->getStatusCode(), 'web.unscoped: the website user\'s full access');
+        self::assertCount(1, array_filter($setCookies, static fn(string $c): bool => str_starts_with($c, 'fe_typo_user=;')), 'the login cookie is cleared, so no earlier login comes back');
 
-        self::assertSame(['loggedIn' => true, 'id' => 7], $this->whoAmI($cookie));
-        self::assertSame(403, $this->whoAmIResponse($cookie, 'POST')->getStatusCode());
+        // A token without poppy:browser-sign-in cannot sign the browser in.
+        $storage->saveAccessToken(new AccessToken(hash('sha256', 'pat_narrow'), $this->agent->clientId, '7', 'rt_1', TokenType::DPoP, $this->agent->dpopKey->thumbprint(), null, [], $this->now(), $this->now()->modify('+1 hour')));
+        [$code] = $this->loadJoinPage();
+        $refused = $this->sessionPost('/poppy/browser-session/authorize', json_encode(['code' => $code], JSON_THROW_ON_ERROR), accessToken: 'pat_narrow');
+        self::assertSame(403, $refused->getStatusCode());
+        self::assertStringContainsString('scope="poppy:browser-sign-in"', $refused->getHeaderLine('WWW-Authenticate'));
 
         // A forged cookie is nobody.
-        self::assertSame(['loggedIn' => false, 'id' => 0], $this->whoAmI($sessionId . '.forged'));
+        self::assertSame(['loggedIn' => false, 'id' => 0], $this->whoAmI('bj_x.forged'));
 
-        // Signed out again: the next request is a visitor's.
-        $storage->saveAccountToken($token->revoke($this->now()));
-        $storage->signOutSessions('act_1');
-        self::assertSame(['loggedIn' => false, 'id' => 0], $this->whoAmI($cookie));
+        // Signed out: the next request is a visitor's.
+        $this->service(PoppyStorage::class)->saveRefreshToken((new RefreshToken('rt_1', hash('sha256', 'prt_x'), $this->agent->clientId, '7', ['poppy:browser-sign-in'], $this->now()))->revoke($this->now()));
+        self::assertSame(['loggedIn' => false, 'id' => 0], $this->whoAmI($signedIn));
+    }
+
+    #[Test]
+    public function withWebUnscopedOffTheWriteScopeIsApplied(): void
+    {
+        $this->writeSite(['poppy.loginPage' => 2, 'poppy.web.unscoped' => false, 'poppy.web.writeScope' => 'account:write', 'poppy.scopes' => ['account:write: Change your account']]);
+        self::assertArrayNotHasKey('unscoped', (array) $this->json($this->fetch('/.well-known/poppy.json'))['web']);
+
+        $storage = $this->service(PoppyStorage::class);
+        $storage->saveRefreshToken(new RefreshToken('rt_1', hash('sha256', 'prt_x'), $this->agent->clientId, '7', ['poppy:browser-sign-in'], $this->now()));
+        $storage->saveAccessToken(new AccessToken(hash('sha256', 'pat_browser'), $this->agent->clientId, '7', 'rt_1', TokenType::DPoP, $this->agent->dpopKey->thumbprint(), null, ['poppy:browser-sign-in'], $this->now(), $this->now()->modify('+1 hour')));
+        $cookie = $this->join('pat_browser');
+
+        self::assertSame(['loggedIn' => true, 'id' => 7], $this->whoAmI($cookie));
+        $post = $this->whoAmIResponse($cookie, 'POST');
+        self::assertSame(403, $post->getStatusCode());
+        self::assertStringContainsString('account:write', (string) $post->getBody());
     }
 
     #[Test]
@@ -206,10 +234,7 @@ final class PoppyTest extends FunctionalTestCase
         $this->writeSite(['poppy.loginPage' => 2]);
         $storage = $this->service(PoppyStorage::class);
         $now = $this->now();
-        $session = new Session('ses_1', $this->agent->clientId, 'usr_1', $now, $now->modify('+1 day'));
-        $token = new AccountToken('act_1', hash('sha256', 'pat_x'), $this->agent->clientId, 'usr_1', '7', ['poppy:read'], $now);
-        $storage->saveAccountToken($token);
-        $storage->saveSession($session->signIn($token, ['poppy:read']));
+        $storage->saveRefreshToken(new RefreshToken('rt_1', hash('sha256', 'prt_x'), $this->agent->clientId, '7', ['poppy:browser-sign-in'], $now));
 
         // Without a signed-in website user: to the login page, and back afterwards.
         $login = $this->fetch('/poppy/account/agents');
@@ -220,13 +245,13 @@ final class PoppyTest extends FunctionalTestCase
     #[Test]
     public function directSignInStartsWithAValidatedRequestAndNeverRedirectsToAnUnknownUri(): void
     {
-        $this->writeSite(['poppy.loginPage' => 2, 'poppy.signIn.directScopes' => 'poppy:read']);
+        $this->writeSite(['poppy.loginPage' => 2]);
         $verifier = Base64Url::encode(random_bytes(32));
         $query = [
             'response_type' => 'code',
             'client_id' => $this->agent->clientId,
             'redirect_uri' => $this->agent->redirectUri,
-            'scope' => 'poppy:read',
+            'scope' => 'poppy:browser-sign-in',
             'code_challenge' => Base64Url::encode(hash('sha256', $verifier, true)),
             'code_challenge_method' => 'S256',
         ];
@@ -244,9 +269,7 @@ final class PoppyTest extends FunctionalTestCase
     #[Test]
     public function directSignInFromConsentToSignedInSession(): void
     {
-        $this->writeSite(['poppy.loginPage' => 2, 'poppy.signIn.directScopes' => 'poppy:read, poppy:write']);
-        $sessionId = $this->startSession('usr_1')['session_id'];
-        self::assertIsString($sessionId);
+        $this->writeSite(['poppy.loginPage' => 2, 'poppy.scopes' => ['bookings: See and change your bookings']]);
         $login = $this->loginCookie(7);
         $verifier = Base64Url::encode(random_bytes(32));
 
@@ -254,7 +277,8 @@ final class PoppyTest extends FunctionalTestCase
             'response_type' => 'code',
             'client_id' => $this->agent->clientId,
             'redirect_uri' => $this->agent->redirectUri,
-            'scope' => 'poppy:read poppy:write',
+            'scope' => 'bookings poppy:browser-sign-in',
+            'prompt' => 'consent',
             'state' => 'st',
             'code_challenge' => Base64Url::encode(hash('sha256', $verifier, true)),
             'code_challenge_method' => 'S256',
@@ -267,12 +291,14 @@ final class PoppyTest extends FunctionalTestCase
         $html = (string) $page->getBody();
         self::assertStringContainsString('Example Agent', $html);
         self::assertStringContainsString('agent.example', $html);
+        self::assertStringContainsString('See and change your bookings', $html, 'the site\'s own scope description');
+        self::assertStringContainsString('Only continue if you just asked', $html);
         self::assertSame('DENY', $page->getHeaderLine('X-Frame-Options'));
 
-        $forged = $this->postAs($login, $consentPath, ['_token' => 'wrong', 'approve' => '1', 'scopes' => ['poppy:read']]);
+        $forged = $this->postAs($login, $consentPath, ['_token' => 'wrong', 'approve' => '1', 'scopes' => ['poppy:browser-sign-in']]);
         self::assertSame(400, $forged->getStatusCode());
 
-        $approved = $this->postAs($login, $consentPath, ['_token' => $this->formToken($html), 'approve' => '1', 'scopes' => ['poppy:read']]);
+        $approved = $this->postAs($login, $consentPath, ['_token' => $this->formToken($html), 'approve' => '1', 'scopes' => ['poppy:browser-sign-in']]);
         self::assertSame(303, $approved->getStatusCode(), (string) $approved->getBody());
         $redirect = $approved->getHeaderLine('Location');
         self::assertStringStartsWith($this->agent->redirectUri . '?code=', $redirect);
@@ -286,28 +312,27 @@ final class PoppyTest extends FunctionalTestCase
             'code' => $query['code'],
             'redirect_uri' => $this->agent->redirectUri,
             'code_verifier' => $verifier,
-            'session_id' => $sessionId,
         ] + $this->agent->clientAuthentication(self::ISSUER, $now), $this->agent->dpopProof('POST', self::ISSUER . '/token', $now)));
-        self::assertTrue($tokens['signed_in']);
-        self::assertSame('poppy:read', $tokens['scope']);
+        self::assertSame('poppy:browser-sign-in', $tokens['scope']);
         self::assertIsString($tokens['refresh_token']);
+        self::assertIsString($tokens['access_token']);
 
         // Sign-out through the revocation endpoint.
         $revoked = $this->post('/poppy/revoke', ['token' => $tokens['refresh_token']] + $this->agent->clientAuthentication(self::ISSUER, $this->now()));
         self::assertSame(200, $revoked->getStatusCode());
-        self::assertFalse($this->service(PoppyStorage::class)->findSession($sessionId)?->isSignedIn() ?? true);
+        self::assertNotNull($this->service(PoppyStorage::class)->findRefreshTokenByHash(hash('sha256', $tokens['refresh_token']))?->revokedAt);
     }
 
     #[Test]
     public function declinedConsentGoesBackWithAccessDenied(): void
     {
-        $this->writeSite(['poppy.loginPage' => 2, 'poppy.signIn.directScopes' => 'poppy:read']);
+        $this->writeSite(['poppy.loginPage' => 2]);
         $login = $this->loginCookie(7);
         $start = $this->fetchAs($login, '/poppy/authorize?' . http_build_query([
             'response_type' => 'code',
             'client_id' => $this->agent->clientId,
             'redirect_uri' => $this->agent->redirectUri,
-            'scope' => 'poppy:read',
+            'scope' => 'poppy:browser-sign-in',
             'code_challenge' => Base64Url::encode(hash('sha256', str_repeat('v', 43), true)),
             'code_challenge_method' => 'S256',
         ]));
@@ -324,10 +349,8 @@ final class PoppyTest extends FunctionalTestCase
     #[Test]
     public function deviceSignInFromCodeToSignedInSession(): void
     {
-        $this->writeSite(['poppy.loginPage' => 2, 'poppy.signIn.deviceScopes' => 'poppy:read']);
-        $sessionId = $this->startSession('usr_1')['session_id'];
-        self::assertIsString($sessionId);
-        $device = $this->json($this->post('/poppy/device_authorization', ['scope' => 'poppy:read'] + $this->agent->clientAuthentication(self::ISSUER, $this->now())));
+        $this->writeSite(['poppy.loginPage' => 2, 'poppy.signIn.device' => true]);
+        $device = $this->json($this->post('/poppy/device_authorization', ['scope' => 'poppy:browser-sign-in'] + $this->agent->clientAuthentication(self::ISSUER, $this->now())));
         self::assertIsString($device['user_code']);
         self::assertIsString($device['device_code']);
         $login = $this->loginCookie(7);
@@ -342,7 +365,7 @@ final class PoppyTest extends FunctionalTestCase
         self::assertStringContainsString('Example Agent', $html);
 
         self::assertSame(400, $this->postAs($login, '/poppy/device', ['user_code' => $device['user_code'], 'decision' => 'approve', '_token' => 'wrong'])->getStatusCode());
-        $done = $this->postAs($login, '/poppy/device', ['user_code' => $device['user_code'], 'decision' => 'approve', 'scopes' => ['poppy:read'], '_token' => $this->formToken($html)]);
+        $done = $this->postAs($login, '/poppy/device', ['user_code' => $device['user_code'], 'decision' => 'approve', 'scopes' => ['poppy:browser-sign-in'], '_token' => $this->formToken($html)]);
         self::assertSame(200, $done->getStatusCode());
 
         $this->clock()->advance(6);
@@ -350,9 +373,8 @@ final class PoppyTest extends FunctionalTestCase
         $tokens = $this->json($this->post('/poppy/token', [
             'grant_type' => 'urn:ietf:params:oauth:grant-type:device_code',
             'device_code' => $device['device_code'],
-            'session_id' => $sessionId,
         ] + $this->agent->clientAuthentication(self::ISSUER, $now), $this->agent->dpopProof('POST', self::ISSUER . '/token', $now)));
-        self::assertTrue($tokens['signed_in']);
+        self::assertSame('poppy:browser-sign-in', $tokens['scope']);
     }
 
     #[Test]
@@ -361,10 +383,7 @@ final class PoppyTest extends FunctionalTestCase
         $this->writeSite(['poppy.loginPage' => 2]);
         $storage = $this->service(PoppyStorage::class);
         $now = $this->now();
-        $session = new Session('ses_1', $this->agent->clientId, 'usr_1', $now, $now->modify('+1 day'));
-        $token = new AccountToken('act_1', hash('sha256', 'pat_x'), $this->agent->clientId, 'usr_1', '7', ['poppy:read'], $now);
-        $storage->saveAccountToken($token);
-        $storage->saveSession($session->signIn($token, ['poppy:read']));
+        $storage->saveRefreshToken(new RefreshToken('rt_1', hash('sha256', 'prt_x'), $this->agent->clientId, '7', ['poppy:browser-sign-in'], $now));
         $login = $this->loginCookie(7);
 
         $page = $this->fetchAs($login, '/poppy/account/agents');
@@ -375,7 +394,7 @@ final class PoppyTest extends FunctionalTestCase
         self::assertSame(400, $this->postAs($login, '/poppy/account/agents', ['client_id' => $this->agent->clientId, '_token' => 'wrong'])->getStatusCode());
         $done = $this->postAs($login, '/poppy/account/agents', ['client_id' => $this->agent->clientId, '_token' => $this->formToken($html)]);
         self::assertSame(303, $done->getStatusCode());
-        self::assertNotNull($storage->findAccountToken('act_1')?->revokedAt);
+        self::assertNotNull($storage->findRefreshToken('rt_1')?->revokedAt);
     }
 
     #[Test]
@@ -407,11 +426,11 @@ final class PoppyTest extends FunctionalTestCase
     {
         $storage = $this->service(PoppyStorage::class);
         $now = $this->now();
-        $storage->saveSession(new Session('ses_old', 'c', 'u', $now->modify('-2 days'), $now->modify('-1 day')));
+        $storage->startSession(new Session('old', 'c', 'sid', 'u', null, $now->modify('-2 days'), $now->modify('-1 day')));
 
         $tester = new \Symfony\Component\Console\Tester\CommandTester($this->service(\Koh\Poppy\Typo3\Command\PurgeCommand::class));
         self::assertSame(0, $tester->execute([]));
-        self::assertNull($storage->findSession('ses_old'));
+        self::assertNull($storage->findSession('old'));
     }
 
     private function loginCookie(int $userId): string
@@ -498,17 +517,66 @@ final class PoppyTest extends FunctionalTestCase
         $this->service(SiteFinder::class)->getAllSites(false);
     }
 
-    /** @return array<string, mixed> */
-    private function startSession(string $userId): array
+    /** A request with the Session header and Poppy-Version, and signed in with a DPoP-bound access token if given. */
+    private function sessionPost(string $path, string $json, ?string $jwt = null, string $version = '1.0', ?string $accessToken = null): ResponseInterface
     {
         $now = $this->now();
-        $response = $this->post('/poppy/token', [
-            'grant_type' => 'urn:ietf:params:oauth:grant-type:jwt-bearer',
-            'assertion' => $this->agent->sessionAssertion(self::ISSUER, $userId, $now),
-        ] + $this->agent->clientAuthentication(self::ISSUER, $now), $this->agent->dpopProof('POST', self::ISSUER . '/token', $now));
-        self::assertSame(200, $response->getStatusCode(), (string) $response->getBody());
+        $request = (new InternalRequest(self::BASE . $path))
+            ->withMethod('POST')
+            ->withHeader('Content-Type', 'application/json')
+            ->withHeader('Poppy-Session', $jwt ?? $this->agent->sessionJwt('POST', self::BASE . $path, self::ISSUER, $now, $accessToken))
+            ->withHeader('Poppy-Version', $version)
+            ->withBody($this->stream($json));
+        if ($accessToken !== null) {
+            $request = $request
+                ->withHeader('Authorization', 'DPoP ' . $accessToken)
+                ->withHeader('DPoP', $this->agent->dpopProof('POST', self::BASE . $path, $now, $accessToken));
+        }
 
-        return $this->json($response);
+        return $this->executeFrontendSubRequest($request);
+    }
+
+    /** @return array{string, string} step 1: the code on the page and the cookie that binds it */
+    private function loadJoinPage(): array
+    {
+        $page = $this->fetch('/poppy/browser-session');
+        self::assertSame(200, $page->getStatusCode(), (string) $page->getBody());
+        self::assertSame('no-store', $page->getHeaderLine('Cache-Control'));
+        preg_match('/name="code" value="([^"]+)"/', (string) $page->getBody(), $code);
+        preg_match('/^__Host-poppy_join=([^;]+);/', $page->getHeaderLine('Set-Cookie'), $binding);
+
+        return [$code[1] ?? '', $binding[1] ?? ''];
+    }
+
+    private function submitJoin(string $code, string $binding): ResponseInterface
+    {
+        return $this->executeFrontendSubRequest((new InternalRequest(self::BASE . '/poppy/browser-session'))
+            ->withMethod('POST')
+            ->withCookieParams(['__Host-poppy_join' => $binding])
+            ->withHeader('Content-Type', 'application/x-www-form-urlencoded')
+            ->withParsedBody(['code' => $code])
+            ->withBody($this->stream('code=' . rawurlencode($code))));
+    }
+
+    /**
+     * A whole join, signed in with the access token if given; the site's cookie value.
+     *
+     * @param array<string> $setCookies the Set-Cookie headers of step 3
+     */
+    private function join(?string $accessToken, array &$setCookies = []): string
+    {
+        [$code, $binding] = $this->loadJoinPage();
+        $authorized = $this->sessionPost('/poppy/browser-session/authorize', json_encode(['code' => $code], JSON_THROW_ON_ERROR), accessToken: $accessToken);
+        self::assertSame(204, $authorized->getStatusCode(), (string) $authorized->getBody());
+        $response = $this->submitJoin($code, $binding);
+        self::assertSame(303, $response->getStatusCode(), (string) $response->getBody());
+        $setCookies = $response->getHeader('Set-Cookie');
+        foreach ($setCookies as $cookie) {
+            if (preg_match('/^' . preg_quote(EndpointsMiddleware::COOKIE, '/') . '=([^;]+)/', $cookie, $match) === 1) {
+                return rawurldecode($match[1]);
+            }
+        }
+        self::fail('no browser cookie');
     }
 
     private function fetch(string $path): ResponseInterface
