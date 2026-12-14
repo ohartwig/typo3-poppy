@@ -2,6 +2,14 @@
 
 All notable changes are recorded here by the release tooling.
 
+## [2.0.2](https://git.ole-hartwig.eu/ai-ready-platform/platform/typo3-poppy/compare/v2.0.1...v2.0.2) (2026-12-14)
+
+### :repeat: Chores
+
+* **deps:** update dependency infection/infection to ^0.35.16 ([494e9dc](https://git.ole-hartwig.eu/ai-ready-platform/platform/typo3-poppy/commit/494e9dcf5ef3ab27b828c8b9b8de6e69d285192c))
+* **deps:** update lefthook hook images ([a90a4da](https://git.ole-hartwig.eu/ai-ready-platform/platform/typo3-poppy/commit/a90a4da686fa8ad5a06a730d900b7ce1e0d80d82))
+* **deps:** update dependency registry.ole-hartwig.eu/devops/images/franken-php/ci to v3.4.77-8.5 ([1c4eff3](https://git.ole-hartwig.eu/ai-ready-platform/platform/typo3-poppy/commit/1c4eff333daa112b3633585e29ce1a3f7e7616c8))
+
 ## [2.0.1](https://git.ole-hartwig.eu/ai-ready-platform/platform/typo3-poppy/compare/v2.0.0...v2.0.1) (2026-12-11)
 
 ### :bug: Fixes
