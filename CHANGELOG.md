@@ -2,6 +2,16 @@
 
 All notable changes are recorded here by the release tooling.
 
+## [2.0.3](https://git.ole-hartwig.eu/ai-ready-platform/platform/typo3-poppy/compare/v2.0.2...v2.0.3) (2026-12-17)
+
+### :bug: Fixes
+
+* **deps:** update dependency guzzlehttp/guzzle to ^7.19.0 ([3a44564](https://git.ole-hartwig.eu/ai-ready-platform/platform/typo3-poppy/commit/3a445640df1107a6bc2e0d059023ec5271458021))
+
+### :repeat: Continuous Integrations
+
+* GitHub token for the mirror from OpenBao ([89e144c](https://git.ole-hartwig.eu/ai-ready-platform/platform/typo3-poppy/commit/89e144c3eb6fb67ae7b4af96af58e6da14e95c9a))
+
 ## [2.0.2](https://git.ole-hartwig.eu/ai-ready-platform/platform/typo3-poppy/compare/v2.0.1...v2.0.2) (2026-12-14)
 
 ### :repeat: Chores
