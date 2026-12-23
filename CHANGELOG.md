@@ -2,6 +2,14 @@
 
 All notable changes are recorded here by the release tooling.
 
+## [2.0.5](https://git.ole-hartwig.eu/ai-ready-platform/platform/typo3-poppy/compare/v2.0.4...v2.0.5) (2026-12-23)
+
+### :repeat: Chores
+
+* **deps:** update dependency phpstan/phpstan to ^2.4.1 ([3e44219](https://git.ole-hartwig.eu/ai-ready-platform/platform/typo3-poppy/commit/3e442193709dd5a4d8d1b7d52187328bceca2705))
+* **deps:** update dependency registry.ole-hartwig.eu/devops/images/franken-php/ci to v3.4.145-8.5 ([54c31e4](https://git.ole-hartwig.eu/ai-ready-platform/platform/typo3-poppy/commit/54c31e4f06c41ce33c9f961f181146b50f920db1))
+* **deps:** update dependency registry.ole-hartwig.eu/devops/images/franken-php/ci to v3.4.143-8.5 ([7ca490c](https://git.ole-hartwig.eu/ai-ready-platform/platform/typo3-poppy/commit/7ca490cd91ca385e9cfefc6612ea33ffb3909f28))
+
 ## [2.0.4](https://git.ole-hartwig.eu/ai-ready-platform/platform/typo3-poppy/compare/v2.0.3...v2.0.4) (2026-12-17)
 
 ### :bug: Fixes
